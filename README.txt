@@ -1,0 +1,12 @@
+© 2026 Tristan Zanchi — tous droits réservés (voir LICENCE.txt).
+
+Noteline — suite Classline — V1
+
+Résume un enregistrement (formation, réunion, cours, répétition, conférence) avec Gemini :
+synthèse, idées clés, parties minutées, extraits audio réglables, schémas illustratifs.
+Exports : page hors ligne (.html), Word modifiable (.docx, QR codes possibles), pack GitHub,
+extraits MP3, sauvegarde .json.
+
+- Tout tient dans index.html. Les enregistrements restent dans le navigateur (IndexedDB).
+- Clé Gemini : Réglages (aistudio.google.com/apikey). Elle reste sur l'appareil.
+- Options par enregistrement : extraits audio, schémas illustratifs, transcription complète.
