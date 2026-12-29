@@ -1,7 +1,7 @@
 {
   "name":"Noteline",
   "short_name":"Noteline",
-  "description":"Résumés d'enregistrements (formations, réunions, cours) avec extraits audio, schémas et export Word — suite Classline.",
+  "description":"Résumés d'enregistrements (formations, réunions, cours) avec extraits audio, schémas et export Word.",
   "start_url":"./",
   "scope":"./",
   "display":"standalone",
