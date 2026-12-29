@@ -1,5 +1,12 @@
 © 2026 Tristan Zanchi — tous droits réservés (voir LICENCE.txt).
 
+Noteline — V3
+
+V3 : réglage de sensibilité (−6 à +18 dB, avec limiteur anti-saturation), test du micro avant
+d'enregistrer, gain automatique du téléphone en option, option « Laisser l'écran s'éteindre »
+et alerte si le téléphone coupe l'enregistrement. Appli installable : réception des fichiers
+audio par « Partager › Noteline » (Dictaphone Android) et ouverture hors ligne (sw.js).
+
 Noteline — V2
 
 V2 : enregistrement directement dans l'appli (micro du téléphone), avec pause, repères 📍 et

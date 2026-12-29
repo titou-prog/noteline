@@ -79,12 +79,22 @@ dialog::backdrop{background:rgba(15,23,42,.45)}
   <textarea id="nHints" placeholder="Sujet, prénoms des intervenants, titres des chants, ordre du jour… Ça aide Gemini à éviter les erreurs."></textarea>
   <p class="lbl">Options</p>
   <div class="opts" data-opts="n"></div>
+  <p class="lbl">Micro</p>
+  <div class="opts">
+   <label><input type="checkbox" id="mAgc"><span>Gain automatique du téléphone<small>Plus sensible pour une voix lointaine. À éviter pour la musique : il écrase les nuances.</small></span></label>
+   <label><input type="checkbox" id="mSleep"><span>Laisser l'écran s'éteindre<small>L'enregistrement continue écran éteint, mais certaines économies de batterie peuvent le couper.</small></span></label>
+  </div>
+  <div class="mt-3"><div class="flex items-center gap-3"><label for="mGain" class="font-semibold flex-1">Sensibilité : <span id="mGainV">0 dB</span></label><button id="mTest" class="btn small">🎚️ Tester le micro</button></div>
+   <input id="mGain" type="range" min="-6" max="18" step="1" value="0" style="padding:0;border:0;background:none;height:36px">
+   <div class="bar" style="height:12px" aria-hidden="true"><i id="mLvl"></i></div>
+   <p id="mHint" class="hint mt-1">Pose le téléphone à sa place, touche « Tester le micro » et règle pour que la barre monte souvent à mi-hauteur, sans devenir rouge.</p></div>
   <div class="mt-5 grid sm:grid-cols-2 gap-2">
    <button id="recStart" class="btn main" style="min-height:58px;font-size:18px">🎙️ Enregistrer maintenant</button>
    <button id="nPick" class="btn" style="min-height:58px">📂 Importer un fichier audio</button>
   </div>
   <input id="nFile" type="file" accept="audio/*,.m4a,.mp3,.wav,.aac,.webm,.ogg,.opus" class="hidden">
   <p class="hint mt-2">L'enregistrement reste sur ce téléphone. Il est sauvegardé au fur et à mesure : même si l'appli se ferme, il est récupérable.</p>
+  <p class="hint mt-1">Autre solution : enregistre avec l'appli Dictaphone du téléphone, puis Partager › Noteline (une fois Noteline installée sur l'écran d'accueil).</p>
  </div>
  <div class="mt-8 flex flex-wrap items-end gap-3">
   <h2 class="text-xl font-extrabold flex-1">📚 Mes enregistrements</h2>
@@ -111,6 +121,8 @@ dialog::backdrop{background:rgba(15,23,42,.45)}
   <p id="recTitle" class="hint mt-2"></p>
   <div class="bar mt-5" style="height:16px" aria-hidden="true"><i id="recLvl"></i></div>
   <p class="hint mt-1">Niveau du micro</p>
+  <div class="mt-3 text-left"><label for="rGain" class="font-semibold">Sensibilité : <span id="rGainV">0 dB</span></label><input id="rGain" type="range" min="-6" max="18" step="1" value="0" style="padding:0;border:0;background:none;height:36px"></div>
+  <p id="recWarn" class="hidden mt-3 font-semibold" style="color:var(--bad)"></p>
   <div class="mt-6 grid grid-cols-2 gap-2">
    <button id="recMark" class="btn" style="min-height:64px;font-size:18px">📍 Repère</button>
    <button id="recPause" class="btn" style="min-height:64px;font-size:18px">⏸️ Pause</button>
@@ -118,7 +130,7 @@ dialog::backdrop{background:rgba(15,23,42,.45)}
   </div>
   <div id="recMarks" class="mt-4 flex flex-wrap gap-2 justify-center"></div>
   <p class="hint mt-4">Touche « 📍 Repère » à chaque moment important (un nouvel exercice, une décision) : Gemini s'en servira pour découper.</p>
-  <p class="hint mt-2"><b>Garde Noteline ouverte</b> et l'écran allumé (il ne se mettra pas en veille). Si tu dois changer d'appli, l'enregistrement peut s'interrompre, mais tout ce qui a été capté est conservé.</p>
+  <p id="recTip" class="hint mt-2"></p>
   <button id="recCancel" class="btn small danger mt-5">✕ Abandonner</button>
  </div>
 </section>
@@ -3064,7 +3076,7 @@ $('nFile').onchange=async()=>{const f=$('nFile').files[0];if(!f)return;await cre
 function newMeta(){const opts=readOpts(document.querySelector('[data-opts="n"]'));LS.set('echo-opts',JSON.stringify(opts));LS.set('echo-type',$('nType').value);return {type:$('nType').value,opts,title:$('nTitle').value.trim(),hints:$('nHints').value.trim()}}
 async function createFrom(blob,file,mime,marks,meta){
  meta=meta||newMeta();const id=uid(),stamp=new Date().toLocaleString('fr-FR',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'});
- P={id,name:meta.title||(file.startsWith('Enregistrement')?TYPES[meta.type].nom+' du '+stamp:file.replace(/\.[^.]+$/,'')),type:meta.type,opts:meta.opts,file,mime,created:Date.now(),hints:meta.hints,dur:0,data:null,marks:marks||[]};
+ P={id,gain:meta.gain||0,name:meta.title||(file.startsWith('Enregistrement')?TYPES[meta.type].nom+' du '+stamp:file.replace(/\.[^.]+$/,'')),type:meta.type,opts:meta.opts,file,mime,created:Date.now(),hints:meta.hints,dur:0,data:null,marks:marks||[]};
  await audPut(id,blob);await dbPut(P);$('nTitle').value='';$('nHints').value='';
  openProj(id);
 }
@@ -3424,26 +3436,59 @@ const metaSet=m=>LS.set('echo-rec',m?JSON.stringify(m):'');
 let REC=null;
 function recElapsed(){if(!REC)return 0;return (REC.acc+(REC.running?performance.now()-REC.t0:0))/1000}
 async function wake(){try{if(navigator.wakeLock&&REC&&!REC.lock){REC.lock=await navigator.wakeLock.request('screen');REC.lock.addEventListener('release',()=>{if(REC)REC.lock=null})}}catch(e){}}
-document.addEventListener('visibilitychange',()=>{if(!document.hidden&&REC)wake()});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&REC&&!REC.sleep)wake()});
+const dB=v=>Math.pow(10,v/20);
+const micGet=()=>({agc:LS.get('echo-agc')==='1',sleep:LS.get('echo-sleep')==='1',gain:+(LS.get('echo-gain')||0)});
+function micUI(){const m=micGet();$('mAgc').checked=m.agc;$('mSleep').checked=m.sleep;$('mGain').value=m.gain;$('rGain').value=m.gain;$('mGainV').textContent=$('rGainV').textContent=(m.gain>0?'+':'')+m.gain+' dB'}
+function setGain(v){LS.set('echo-gain',String(v));micUI();const g=(REC&&REC.g)||(TEST&&TEST.g);if(g)g.gain.setTargetAtTime(dB(v),g.context.currentTime,.05)}
+$('mGain').oninput=e=>setGain(+e.target.value);$('rGain').oninput=e=>setGain(+e.target.value);
+$('mAgc').onchange=e=>{LS.set('echo-agc',e.target.checked?'1':'0');if(TEST)stopTest()};
+$('mSleep').onchange=e=>LS.set('echo-sleep',e.target.checked?'1':'0');
+micUI();
+async function openMic(ctx){
+ const m=micGet();
+ const stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:m.agc,channelCount:1}});
+ let out=stream,g=null,an=null;
+ try{if(ctx.state==='suspended')await ctx.resume();const src=ctx.createMediaStreamSource(stream);g=ctx.createGain();g.gain.value=dB(m.gain);
+  const lim=ctx.createDynamicsCompressor();lim.threshold.value=-3;lim.knee.value=0;lim.ratio.value=20;lim.attack.value=.002;lim.release.value=.2;
+  an=ctx.createAnalyser();an.fftSize=1024;const dest=ctx.createMediaStreamDestination();dest.channelCount=1;dest.channelCountMode='explicit';
+  src.connect(g);g.connect(lim);lim.connect(an);lim.connect(dest);out=dest.stream}catch(e){g=null;an=null;out=stream}
+ return {stream,out,g,an};
+}
+function meter(an,el,onClip){const buf=new Uint8Array(1024);an.getByteTimeDomainData(buf);let m=0;for(const v of buf){const d=Math.abs(v-128);if(d>m)m=d}const r=m/128;el.style.width=Math.min(100,Math.round(Math.sqrt(r)*105))+'%';const clip=r>.93;el.style.background=clip?'var(--bad)':r>.5?'var(--ok)':'var(--blue)';if(clip&&onClip)onClip();return r}
+let TEST=null;
+function stopTest(){if(!TEST)return;cancelAnimationFrame(TEST.raf);TEST.stream.getTracks().forEach(t=>t.stop());try{TEST.ctx.close()}catch(e){}TEST=null;$('mTest').textContent='🎚️ Tester le micro';$('mLvl').style.width='0'}
+$('mTest').onclick=async()=>{if(TEST){stopTest();return}const C=window.AudioContext||window.webkitAudioContext;const ctx=new C();
+ try{const m=await openMic(ctx);TEST={ctx,...m,raf:0};$('mTest').textContent='⏹️ Arrêter le test';let clipT=0;
+  const loop=()=>{if(!TEST)return;if(TEST.an)meter(TEST.an,$('mLvl'),()=>clipT=performance.now());$('mHint').textContent=performance.now()-clipT<1500?'Trop fort : baisse la sensibilité.':'Règle pour que la barre monte souvent à mi-hauteur, sans devenir rouge.';TEST.raf=requestAnimationFrame(loop)};loop();
+  setTimeout(()=>{if(TEST&&TEST.ctx===ctx)stopTest()},120000)}
+ catch(e){try{ctx.close()}catch(x){}ask(e.name==='NotAllowedError'?'Noteline n\'a pas accès au micro. Autorise-le : touche le cadenas à gauche de l\'adresse, puis Autorisations > Micro.':'Micro indisponible : '+(e.message||e.name))}};
 $('recStart').onclick=async()=>{
  if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia||!window.MediaRecorder){ask('Ce navigateur ne permet pas d\'enregistrer. Utilise Chrome à jour sur ton téléphone.');return}
  if(metaGet()&&await recCount(metaGet().id)){ask('Un enregistrement interrompu attend d\'être récupéré ou supprimé (en haut de l\'écran).');return}
- let stream;try{stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false,channelCount:1}})}
- catch(e){ask(e.name==='NotAllowedError'?'Noteline n\'a pas accès au micro. Autorise-le : touche le cadenas à gauche de l\'adresse, puis Autorisations > Micro.':'Micro indisponible : '+(e.message||e.name));return}
+ stopTest();
+ const C=window.AudioContext||window.webkitAudioContext,ctx=C?new C():null;
+ let mic;try{mic=ctx?await openMic(ctx):{stream:await navigator.mediaDevices.getUserMedia({audio:true}),g:null,an:null};if(!mic.out)mic.out=mic.stream}
+ catch(e){try{ctx&&ctx.close()}catch(x){}ask(e.name==='NotAllowedError'?'Noteline n\'a pas accès au micro. Autorise-le : touche le cadenas à gauche de l\'adresse, puis Autorisations > Micro.':'Micro indisponible : '+(e.message||e.name));return}
  const mime=['audio/webm;codecs=opus','audio/ogg;codecs=opus','audio/webm','audio/mp4'].find(t=>MediaRecorder.isTypeSupported&&MediaRecorder.isTypeSupported(t))||'';
- let mr;try{mr=new MediaRecorder(stream,mime?{mimeType:mime,audioBitsPerSecond:96000}:{})}catch(e){mr=new MediaRecorder(stream)}
- const meta=Object.assign(newMeta(),{id:uid(),mime:mr.mimeType||mime||'audio/webm',created:Date.now(),marks:[],dur:0});metaSet(meta);
- REC={mr,stream,meta,n:0,acc:0,t0:performance.now(),running:true,lock:null,ctx:null,an:null,raf:0,saving:Promise.resolve()};
+ let mr;try{mr=new MediaRecorder(mic.out,mime?{mimeType:mime,audioBitsPerSecond:96000}:{})}catch(e){mr=new MediaRecorder(mic.out)}
+ const mm=micGet(),meta=Object.assign(newMeta(),{id:uid(),mime:mr.mimeType||mime||'audio/webm',created:Date.now(),marks:[],dur:0,gain:mm.gain,agc:mm.agc});metaSet(meta);
+ REC={mr,stream:mic.stream,meta,n:0,acc:0,t0:performance.now(),running:true,lock:null,ctx,an:mic.an,g:mic.g,raf:0,saving:Promise.resolve(),sleep:mm.sleep,chk:{t:0,n:0},gaps:0};
  mr.ondataavailable=e=>{if(e.data&&e.data.size){const k=meta.id+':'+String(REC.n++).padStart(6,'0');REC.saving=REC.saving.then(()=>recPut(k,e.data)).catch(()=>{});meta.dur=recElapsed();metaSet(meta)}};
  mr.onerror=e=>ask('Erreur d\'enregistrement : '+((e.error&&e.error.message)||'inconnue')+'. Ce qui a été capté est conservé.');
+ mic.stream.getAudioTracks().forEach(t=>t.addEventListener('ended',()=>{if(REC)warnRec('Le micro a été coupé par le téléphone. Termine l\'enregistrement : ce qui a été capté est conservé.')}));
  mr.start(4000);
- try{const C=window.AudioContext||window.webkitAudioContext;REC.ctx=new C();const src=REC.ctx.createMediaStreamSource(stream);REC.an=REC.ctx.createAnalyser();REC.an.fftSize=1024;src.connect(REC.an);if(REC.ctx.state==='suspended')REC.ctx.resume().catch(()=>{})}catch(e){}
- wake();
- $('vHome').classList.add('hidden');$('vProj').classList.add('hidden');$('vRec').classList.remove('hidden');scrollTo(0,0);
- $('recTitle').textContent=(meta.title||TYPES[meta.type].nom)+' · '+(mr.mimeType||mime||'audio').split(';')[0];$('recMarks').innerHTML='';$('recPause').textContent='⏸️ Pause';$('recState').textContent='● Enregistrement en cours';$('recState').style.color='var(--bad)';
- const buf=new Uint8Array(1024);
- const loop=()=>{if(!REC)return;$('recTime').textContent=fmt(recElapsed());if(REC.an){REC.an.getByteTimeDomainData(buf);let m=0;for(const v of buf){const d=Math.abs(v-128);if(d>m)m=d}$('recLvl').style.width=Math.min(100,Math.round(Math.sqrt(m/128)*110))+'%';$('recLvl').style.background=m>120?'var(--bad)':'var(--blue)'}REC.raf=requestAnimationFrame(loop)};loop();
+ if(!mm.sleep)wake();
+ $('vHome').classList.add('hidden');$('vProj').classList.add('hidden');$('vRec').classList.remove('hidden');scrollTo(0,0);$('recWarn').classList.add('hidden');
+ $('recTip').innerHTML=mm.sleep?'<b>Écran en veille autorisé.</b> Tu peux verrouiller le téléphone ; une notification « micro utilisé » reste affichée. Évite d\'ouvrir une autre appli qui utilise le micro.':'<b>Garde Noteline ouverte</b> : l\'écran restera allumé. Si tu changes d\'appli, l\'enregistrement peut s\'interrompre, mais ce qui a été capté est conservé.';
+ $('recTitle').textContent=(meta.title||TYPES[meta.type].nom)+' · '+(mm.agc?'gain automatique':'son naturel');$('recMarks').innerHTML='';$('recPause').textContent='⏸️ Pause';$('recState').textContent='● Enregistrement en cours';$('recState').style.color='var(--bad)';micUI();
+ let clipT=0;
+ const loop=()=>{if(!REC)return;$('recTime').textContent=fmt(recElapsed());if(REC.an&&!document.hidden){meter(REC.an,$('recLvl'),()=>clipT=performance.now());if(performance.now()-clipT<1500)$('recLvl').title='Trop fort'}REC.raf=requestAnimationFrame(loop)};loop();
 };
+function warnRec(t){$('recWarn').textContent='⚠️ '+t;$('recWarn').classList.remove('hidden');if(navigator.vibrate)navigator.vibrate([200,100,200])}
+/* contrôle de continuité : en revenant sur l'appli, on compare le temps écoulé et les morceaux reçus */
+let hidAt=null;
+document.addEventListener('visibilitychange',()=>{if(!REC)return;if(document.hidden){hidAt={t:recElapsed(),n:REC.n}}else if(hidAt){const dt=recElapsed()-hidAt.t,got=REC.n-hidAt.n;setTimeout(()=>{if(!REC)return;const got2=REC.n-hidAt.n;if(REC.running&&dt>20&&got2*4<dt*.6){REC.gaps++;warnRec('Le téléphone semble avoir interrompu l\'enregistrement pendant que l\'écran était éteint (environ '+fmt(dt-got2*4)+' manquantes). Désactive l\'économie de batterie pour Chrome, ou garde l\'écran allumé.')}hidAt=null},4500)}});
 $('recPause').onclick=()=>{if(!REC)return;if(REC.running){REC.mr.pause();REC.acc+=performance.now()-REC.t0;REC.running=false;$('recPause').textContent='▶️ Reprendre';$('recState').textContent='❚❚ En pause';$('recState').style.color='var(--soft)'}else{REC.mr.resume();REC.t0=performance.now();REC.running=true;$('recPause').textContent='⏸️ Pause';$('recState').textContent='● Enregistrement en cours';$('recState').style.color='var(--bad)'}};
 const drawMarks=()=>{$('recMarks').innerHTML=REC.meta.marks.map((t,i)=>`<button class="btn small" data-rmark="${i}" aria-label="Supprimer le repère ${fmt(t)}">📍 ${fmt(t)} ✕</button>`).join('')};
 $('recMark').onclick=()=>{if(!REC)return;REC.meta.marks.push(Math.round(recElapsed()*10)/10);metaSet(REC.meta);drawMarks();if(navigator.vibrate)navigator.vibrate(40)};
@@ -3478,7 +3523,18 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden&&P){clearTi
 $('home').onclick=async()=>{if(REC)return;$('player').pause();if(P){clearTimeout(saveT);await dbPut(P)}P=null;renderHome()};
 let rz;addEventListener('resize',()=>{clearTimeout(rz);rz=setTimeout(()=>{drawOverview();drawAllEx()},150)});
 matchMedia('(prefers-color-scheme: dark)').addEventListener&&matchMedia('(prefers-color-scheme: dark)').addEventListener('change',()=>{drawOverview();drawAllEx()});
-(async()=>{try{await openDB();if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(()=>{})}catch(e){ask('Le stockage local est indisponible (navigation privée ?). Noteline ne pourra pas garder tes enregistrements.')}renderHome()})();
+/* fichiers reçus par le menu Partager d'Android (appli installée) */
+async function takeShared(){
+ const q=new URLSearchParams(location.search);if(!q.has('partage')||!window.caches)return false;
+ history.replaceState(null,'',location.pathname);
+ const c=await caches.open('noteline-share'),keys=await c.keys();let first=null;
+ for(const k of keys){const r=await c.match(k);if(!r)continue;const b=await r.blob(),name=decodeURIComponent(r.headers.get('X-Name')||'Enregistrement partagé');
+  const meta=newMeta();const id=uid();const p={id,name:name.replace(/\.[^.]+$/,''),type:meta.type,opts:meta.opts,file:name,mime:b.type||'audio/mp4',created:Date.now(),hints:'',dur:0,data:null,marks:[]};
+  await audPut(id,b);await dbPut(p);await c.delete(k);first=first||id}
+ if(first){openProj(first);return true}return false;
+}
+if('serviceWorker' in navigator&&location.protocol==='https:'||location.hostname==='localhost')navigator.serviceWorker&&navigator.serviceWorker.register('sw.js').catch(()=>{});
+(async()=>{try{await openDB();if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(()=>{})}catch(e){ask('Le stockage local est indisponible (navigation privée ?). Noteline ne pourra pas garder tes enregistrements.')}if(!await takeShared().catch(()=>false))renderHome()})();
 }
 </script>
 </body>
