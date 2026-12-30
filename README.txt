@@ -1,5 +1,11 @@
 © 2026 Tristan Zanchi — tous droits réservés (voir LICENCE.txt).
 
+Noteline — V3.1
+
+V3.1 : suppression des enregistrements depuis la liste (🗑️), en haut de chaque enregistrement
+(même non analysé) et par sélection (« Tout cocher » puis « Supprimer la sélection »).
+Les extraits en cache sont effacés avec l'enregistrement. Espace utilisé affiché sur l'accueil.
+
 Noteline — V3
 
 V3 : réglage de sensibilité (−6 à +18 dB, avec limiteur anti-saturation), test du micro avant

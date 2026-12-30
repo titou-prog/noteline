@@ -102,13 +102,16 @@ dialog::backdrop{background:rgba(15,23,42,.45)}
   <input id="importFile" type="file" accept=".json,application/json" class="hidden">
  </div>
  <div id="list" class="mt-3 space-y-2"></div>
+ <p id="store" class="hint mt-2"></p>
  <div id="bookBox" class="card mt-4 hidden">
-  <b>Carnet de plusieurs enregistrements</b>
-  <p class="hint">Coche ceux à réunir dans une seule page à onglets ou un seul document Word.</p>
+  <b>Avec les enregistrements cochés</b>
+  <p class="hint">Réunis-les dans une seule page à onglets ou un seul Word, ou supprime-les.</p>
   <div class="mt-3 flex flex-wrap gap-2">
+   <button class="btn small" data-act="selAll">☑️ Tout cocher</button>
    <button class="btn small" data-act="book" data-kind="offline">Page hors ligne</button>
    <button class="btn small" data-act="book" data-kind="github">Pack GitHub</button>
    <button class="btn small" data-act="book" data-kind="docx">Word</button>
+   <button class="btn small danger" data-act="delSel">🗑️ Supprimer la sélection</button>
   </div>
  </div>
 </section>
@@ -140,6 +143,8 @@ dialog::backdrop{background:rgba(15,23,42,.45)}
  <div class="py-6 flex flex-wrap items-center gap-3">
   <button class="btn small" data-act="back">← Mes enregistrements</button>
   <span id="pState" class="chip"></span>
+  <span class="flex-1"></span>
+  <button class="btn small danger" data-act="delete" aria-label="Supprimer cet enregistrement">🗑️ Supprimer</button>
  </div>
  <div class="card">
   <div class="flex flex-wrap items-baseline gap-3"><h2 id="pName" class="text-2xl font-extrabold flex-1"></h2><span id="pDur" class="hint"></span></div>
@@ -2876,7 +2881,7 @@ const tx=(store,mode,fn)=>new Promise((res,rej)=>{const t=DB.transaction(store,m
 const dbAll=()=>tx('projects','readonly',s=>s.getAll());
 const dbPut=p=>tx('projects','readwrite',s=>s.put(p));
 const dbGet=id=>tx('projects','readonly',s=>s.get(id));
-const dbDel=id=>Promise.all([tx('projects','readwrite',s=>s.delete(id)),tx('audio','readwrite',s=>s.delete(id))]);
+const dbDel=id=>Promise.all([tx('projects','readwrite',s=>s.delete(id)),tx('audio','readwrite',s=>s.delete(id)),tx('clips','readwrite',s=>s.delete(IDBKeyRange.bound(id+'|',id+'|\uffff')))]);
 const audPut=(id,b)=>tx('audio','readwrite',s=>s.put(b,id));
 const audGet=id=>tx('audio','readonly',s=>s.get(id));
 const clipGet=k=>tx('clips','readonly',s=>s.get(k));
@@ -3067,8 +3072,9 @@ async function renderHome(){
  $('vProj').classList.add('hidden');$('vRec').classList.add('hidden');$('vHome').classList.remove('hidden');
  $('keyWarn').classList.toggle('hidden',!!key());
  const L=(await dbAll()).map(fix).sort((a,b)=>b.created-a.created);
- $('list').innerHTML=L.length?L.map(p=>`<div class="card flex items-center gap-3" style="padding:12px 16px"><input type="checkbox" class="w-6 h-6 flex-none" data-book="${esc(p.id)}" aria-label="Ajouter au carnet"><button class="flex-1 text-left" data-open="${esc(p.id)}"><b class="block text-lg leading-snug">${esc(p.data&&p.data.onglet||p.name)}</b><span class="hint">${esc(typeOf(p).nom)} · ${esc(p.name)} · ${fmt(p.dur||0)} · ${p.data?((p.data.exercices||[]).length+' '+typeOf(p).part+'s'):'à analyser'}</span></button><span class="text-2xl" aria-hidden="true">›</span></div>`).join(''):'<p class="hint">Aucun enregistrement pour l\'instant.</p>';
- $('bookBox').classList.toggle('hidden',L.length<2);
+ $('list').innerHTML=L.length?L.map(p=>`<div class="card flex items-center gap-3" style="padding:12px 16px"><input type="checkbox" class="w-6 h-6 flex-none" data-book="${esc(p.id)}" aria-label="Ajouter au carnet"><button class="flex-1 text-left" data-open="${esc(p.id)}"><b class="block text-lg leading-snug">${esc(p.data&&p.data.onglet||p.name)}</b><span class="hint">${esc(typeOf(p).nom)} · ${esc(p.name)} · ${fmt(p.dur||0)} · ${p.data?((p.data.exercices||[]).length+' '+typeOf(p).part+'s'):'à analyser'}</span></button><button class="btn small danger flex-none" data-del="${esc(p.id)}" aria-label="Supprimer ${esc(p.data&&p.data.onglet||p.name)}">🗑️</button></div>`).join(''):'<p class="hint">Aucun enregistrement pour l\'instant.</p>';
+ $('bookBox').classList.toggle('hidden',L.length<1);
+ if(navigator.storage&&navigator.storage.estimate)navigator.storage.estimate().then(e=>{$('store').textContent=L.length?`Espace utilisé sur cet appareil : ${Math.round((e.usage||0)/1048576)} Mo`:''}).catch(()=>{});
  checkRescue();
 }
 $('nPick').onclick=()=>$('nFile').click();
@@ -3235,6 +3241,7 @@ document.addEventListener('input',ev=>{
 
 document.addEventListener('click',async ev=>{
  const o=ev.target.closest('[data-open]');if(o){openProj(o.dataset.open);return}
+ const dl=ev.target.closest('[data-del]');if(dl){const p=await dbGet(dl.dataset.del);if(p&&await ask('Supprimer définitivement « '+(p.data&&p.data.onglet||p.name)+' » et son audio de cet appareil ?',true)){await dbDel(p.id);renderHome()}return}
  const mk=ev.target.closest('[data-mark]');if(mk){const pl=$('player');stopAt=null;pl.currentTime=+mk.dataset.mark;pl.play().catch(()=>{});return}
  const b=ev.target.closest('[data-act],[data-nudge]');if(!b)return;
  const act=b.dataset.act,card=b.closest('[data-ex]'),i=card?+card.dataset.ex:-1,D=P&&P.data,e=D&&i>=0?D.exercices[i]:null,pl=$('player'),T=typeOf(P);
@@ -3256,6 +3263,8 @@ document.addEventListener('click',async ev=>{
   case 'reanalyze':if(await ask('Relancer l\'analyse ? Tes modifications seront remplacées.',true)){P.data=null;await dbPut(P);openProj(P.id)}break;
   case 'delete':if(await ask('Supprimer définitivement « '+P.name+' » et son enregistrement de cet appareil ?',true)){pl.pause();await dbDel(P.id);P=null;renderHome()}break;
   case 'exp':clearTimeout(saveT);await dbPut(P);doExport(b.dataset.kind,[P]);break;
+  case 'selAll':{const cs=[...document.querySelectorAll('[data-book]')],on=cs.some(c=>!c.checked);cs.forEach(c=>c.checked=on);b.textContent=on?'☐ Tout décocher':'☑️ Tout cocher';break}
+  case 'delSel':{const ids=[...document.querySelectorAll('[data-book]:checked')].map(x=>x.dataset.book);if(!ids.length){ask('Coche d\'abord les enregistrements à supprimer.');return}if(await ask('Supprimer définitivement '+ids.length+' enregistrement'+(ids.length>1?'s':'')+' et leur audio de cet appareil ?',true)){for(const id of ids)await dbDel(id);renderHome()}break}
   case 'book':{const ids=[...document.querySelectorAll('[data-book]:checked')].map(x=>x.dataset.book);if(ids.length<1){ask('Coche au moins un enregistrement.');return}const ps=(await Promise.all(ids.map(dbGet))).map(fix).filter(p=>p&&p.data);if(!ps.length){ask('Les enregistrements cochés ne sont pas encore analysés.');return}doExport(b.dataset.kind,ps.sort((a,b)=>a.created-b.created),true)}break;
  }
 });
